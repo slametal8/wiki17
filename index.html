@@ -280,7 +280,11 @@
                 displayResult(result);
             } catch (error) {
                 console.error("Kesalahan Pencarian:", error);
-                responseTextDiv.innerHTML = `<span class="text-red-600 font-medium">Terjadi kesalahan saat mencari informasi. Silakan coba lagi.</span>`;
+                
+                // BARU: Menampilkan pesan kesalahan yang lebih detail
+                const errorMessage = error.message || "Kesalahan koneksi atau API.";
+                responseTextDiv.innerHTML = `<span class="text-red-600 font-medium">Terjadi kesalahan saat mencari informasi.</span><br><span class="text-sm text-red-500">Detail: ${errorMessage}. Cek Konsol Browser untuk lebih lanjut.</span>`;
+
                 sourcesList.innerHTML = '';
                 
                 // Set gambar placeholder untuk error
