@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knowledge Hub Generatif</title>
+    <!-- Memuat Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Memuat Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Menggunakan font Inter */
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        /* Styling untuk loading spinner (ikon) */
+        .spinner {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- Kontainer Utama Aplikasi -->
+    <div id="app" class="w-full max-w-4xl bg-white shadow-2xl rounded-xl p-6 md:p-10 transition-all duration-300">
+        
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-blue-800 tracking-tight">
+                Knowledge Hub <span class="text-blue-500">AI</span>
+            </h1>
+            <p class="text-gray-500 mt-2">Cari informasi terkini dari web yang terverifikasi.</p>
+        </header>
+
+        <!-- Area Input -->
+        <div class="mb-8">
+            <div class="flex flex-col md:flex-row space-y-4 md:space-y-0 md:space-x-4">
+                <input
+                    type="text"
+                    id="queryInput"
+                    placeholder="Masukkan pertanyaan Anda di sini (misalnya: Apa berita terbaru tentang AI?)"
+                    class="flex-grow p-4 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 shadow-sm transition duration-150"
+                />
+                <button
+                    id="searchButton"
+                    class="flex items-center justify-center bg-blue-600 text-white p-4 rounded-lg font-semibold hover:bg-blue-700 transition duration-150 shadow-md active:shadow-inner disabled:opacity-50"
+                >
+                    <i data-lucide="search" class="w-5 h-5 mr-2"></i>
+                    Cari
+                </button>
+            </div>
+        </div>
+
+        <!-- Area Hasil dan Loading -->
+        <div id="resultContainer" class="bg-gray-50 p-6 rounded-xl border border-gray-200 min-h-60 flex flex-col items-center justify-center text-center">
+            
+            <!-- Area Loading Spinner -->
+            <div id="loading" class="hidden flex flex-col items-center p-8">
+                <i data-lucide="loader-circle" class="w-8 h-8 text-blue-500 spinner mb-4"></i>
+                <p class="text-gray-600 font-medium">Sedang Mencari Jawaban...</p>
+                <p class="text-sm text-gray-400 mt-1">Ini mungkin memakan waktu beberapa detik.</p>
+            </div>
+
+            <!-- Area Hasil -->
+            <div id="resultContent" class="w-full hidden">
+                <!-- Hasil Teks -->
+                <div class="text-left mb-6">
+                    <h2 class="text-xl font-bold text-blue-700 mb-3 flex items-center">
+                        <i data-lucide="lightbulb" class="w-5 h-5 mr-2 text-yellow-500"></i>
+                        Ringkasan Hasil
+                    </h2>
+                    <div id="responseText" class="text-gray-700 leading-relaxed bg-white p-4 rounded-lg shadow-inner border border-blue-100">
+                        <!-- Teks hasil akan masuk di sini -->
+                    </div>
+                </div>
+
+                <!-- Hasil Visual Placeholder -->
+                <div id="visualResult" class="text-left mb-6">
+                    <h2 class="text-xl font-bold text-blue-700 mb-3 flex items-center">
+                        <i data-lucide="image" class="w-5 h-5 mr-2 text-purple-500"></i>
+                        Visual Terkait (Contoh Placeholder)
+                    </h2>
+                    <div class="w-full rounded-lg overflow-hidden shadow-lg border border-purple-200">
+                        <img id="placeholderImage" alt="Visualisasi Terkait Pertanyaan" class="w-full h-48 object-cover bg-gray-200 p-4 transition duration-300 transform hover:scale-[1.01]" />
+                    </div>
+                </div>
+
+                <!-- Sumber Grounding -->
+                <div id="sources" class="text-left pt-4 border-t border-gray-200">
+                    <h3 class="text-lg font-semibold text-gray-600 mb-2 flex items-center">
+                        <i data-lucide="link" class="w-4 h-4 mr-1 text-green-500"></i>
+                        Sumber Referensi
+                    </h3>
+                    <ul id="sourcesList" class="space-y-1 text-sm text-gray-500">
+                        <!-- Sumber akan masuk di sini -->
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Pesan Default Awal -->
+            <p id="defaultMessage" class="text-gray-400 p-8">
+                Masukkan pertanyaan dan tekan 'Cari' untuk memulai.<br>
+                Kami akan menggunakan Google Search untuk hasil yang aktual.
+            </p>
+        </div>
+
+    </div>
+
+    <script type="module">
+        // Deklarasi global untuk elemen UI
+        const queryInput = document.getElementById('queryInput');
+        const searchButton = document.getElementById('searchButton');
+        const loadingDiv = document.getElementById('loading');
+        const resultContainer = document.getElementById('resultContainer');
+        const resultContent = document.getElementById('resultContent');
+        const responseTextDiv = document.getElementById('responseText');
+        const sourcesList = document.getElementById('sourcesList');
+        const defaultMessage = document.getElementById('defaultMessage');
+        const placeholderImage = document.getElementById('placeholderImage');
+
+        // Konstanta API
+        const API_KEY = ""; // Kunci API akan disediakan oleh runtime
+        const MODEL_NAME = "gemini-2.5-flash-preview-09-2025";
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${API_KEY}`;
+        
+        // Memastikan ikon Lucide dirender
+        lucide.createIcons();
+
+        // --- Fungsi Utilitas & API Call ---
+
+        /**
+         * Melakukan backoff eksponensial untuk retry
+         * @param {function} fn Fungsi yang akan dicoba
+         * @param {number} maxRetries Jumlah maksimal retry
+         * @returns {Promise<any>} Hasil dari fungsi yang berhasil
+         */
+        async function fetchWithRetry(fn, maxRetries = 3) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    return await fn();
+                } catch (error) {
+                    if (i === maxRetries - 1) throw error;
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000; // 1s, 2s, 4s + jitter
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+        /**
+         * Memanggil Gemini API untuk generate konten dengan Google Search Grounding.
+         * @param {string} prompt Pertanyaan pengguna.
+         */
+        async function generateContent(prompt) {
+            const systemPrompt = "Anda adalah Knowledge Hub Generatif. Jawab pertanyaan pengguna dengan ringkas, faktual, dan berikan sumber yang relevan dari Google Search.";
+            
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                // Mengaktifkan Google Search Grounding
+                tools: [{ "google_search": {} }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            const fetchFn = () => fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const response = await fetchWithRetry(fetchFn);
+            
+            if (!response.ok) {
+                const errorBody = await response.json();
+                console.error("API Error:", errorBody);
+                throw new Error(`Gagal memanggil API: ${response.status} - ${errorBody.error?.message || 'Unknown error'}`);
+            }
+            
+            const result = await response.json();
+            return result;
+        }
+
+        /**
+         * Memproses dan menampilkan hasil dari API.
+         * @param {Object} result Objek hasil dari Gemini API.
+         */
+        function displayResult(result) {
+            const candidate = result.candidates?.[0];
+            
+            // Sembunyikan pesan default dan tampilkan area hasil
+            defaultMessage.classList.add('hidden');
+            resultContent.classList.remove('hidden');
+
+            if (!candidate || !candidate.content?.parts?.[0]?.text) {
+                responseTextDiv.textContent = "Maaf, saya tidak dapat menemukan informasi yang relevan.";
+                sourcesList.innerHTML = '';
+                placeholderImage.src = `https://placehold.co/400x192/EF4444/FFFFFF?text=ERROR`;
+                placeholderImage.alt = "Gambar error";
+                return;
+            }
+
+            // 1. Ekstrak Teks
+            const text = candidate.content.parts[0].text;
+            responseTextDiv.innerHTML = text.replace(/\n/g, '<br>'); // Mengganti newline dengan <br> untuk HTML
+
+            // 2. Ekstrak Sumber Grounding
+            sourcesList.innerHTML = '';
+            let sources = [];
+            const groundingMetadata = candidate.groundingMetadata;
+            
+            if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                sources = groundingMetadata.groundingAttributions
+                    .map(attribution => ({
+                        uri: attribution.web?.uri,
+                        title: attribution.web?.title,
+                    }))
+                    .filter(source => source.uri && source.title);
+            }
+
+            if (sources.length > 0) {
+                sources.forEach((source, index) => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a href="${source.uri}" target="_blank" rel="noopener noreferrer" class="text-blue-500 hover:text-blue-700 underline transition duration-150">
+                            ${index + 1}. ${source.title || source.uri}
+                            <i data-lucide="external-link" class="w-3 h-3 inline-block ml-1"></i>
+                        </a>
+                    `;
+                    sourcesList.appendChild(li);
+                });
+            } else {
+                sourcesList.innerHTML = '<li>Tidak ada sumber yang diverifikasi ditemukan.</li>';
+            }
+            
+            // 3. Tambahkan Visual Placeholder yang Aman
+            // Placeholder menggunakan URL yang aman dan atribut onerror sebagai fallback
+            const encodedQuery = encodeURIComponent(queryInput.value.substring(0, 30)); // Ambil 30 karakter pertama query
+            
+            // Menggunakan placehold.co dengan fallback
+            const imageUrl = `https://placehold.co/400x192/5B21B6/FFFFFF?text=Visual+Terkait+${encodedQuery}`;
+            
+            placeholderImage.src = imageUrl;
+            placeholderImage.alt = `Visualisasi untuk: ${queryInput.value}`;
+            
+            // Atribut onerror ini penting untuk memastikan gambar tidak merusak layout jika placehold.co gagal dimuat
+            placeholderImage.onerror = () => {
+                placeholderImage.src = `https://placehold.co/400x192/94A3B8/FFFFFF?text=Placeholder+Gagal+Dimuat`;
+                placeholderImage.alt = "Gambar pengganti gagal dimuat";
+            };
+
+            // Memastikan ikon di dalam hasil juga dirender
+            lucide.createIcons();
+        }
+
+        /**
+         * Fungsi utama yang dipanggil saat tombol Cari ditekan.
+         */
+        async function handleSearch() {
+            const prompt = queryInput.value.trim();
+            if (!prompt) {
+                // Menggunakan placeholder visual untuk pesan error non-alert
+                responseTextDiv.innerHTML = '<span class="text-red-500 font-medium">Mohon masukkan pertanyaan sebelum mencari.</span>';
+                resultContent.classList.remove('hidden');
+                defaultMessage.classList.add('hidden');
+                placeholderImage.src = `https://placehold.co/400x192/EF4444/FFFFFF?text=INPUT+KOSONG`;
+                placeholderImage.alt = "Input kosong";
+                sourcesList.innerHTML = '';
+                return;
+            }
+
+            // UI saat Loading
+            resultContent.classList.add('hidden');
+            loadingDiv.classList.remove('hidden');
+            searchButton.disabled = true;
+            queryInput.disabled = true;
+
+            try {
+                const result = await generateContent(prompt);
+                displayResult(result);
+            } catch (error) {
+                console.error("Kesalahan Pencarian:", error);
+                responseTextDiv.innerHTML = `<span class="text-red-600 font-medium">Terjadi kesalahan saat mencari informasi. Silakan coba lagi.</span>`;
+                sourcesList.innerHTML = '';
+                
+                // Set gambar placeholder untuk error
+                placeholderImage.src = `https://placehold.co/400x192/EF4444/FFFFFF?text=API+ERROR`;
+                placeholderImage.alt = "Gambar error API";
+
+                resultContent.classList.remove('hidden');
+                defaultMessage.classList.add('hidden');
+            } finally {
+                // UI setelah Selesai
+                loadingDiv.classList.add('hidden');
+                searchButton.disabled = false;
+                queryInput.disabled = false;
+                queryInput.focus();
+            }
+        }
+
+        // --- Event Listeners ---
+        searchButton.addEventListener('click', handleSearch);
+        queryInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                handleSearch();
+            }
+        });
+
+        // Inisialisasi tampilan awal (memastikan ikon dirender)
+        window.onload = () => {
+             lucide.createIcons();
+        };
+    </script>
+</body>
+</html>
